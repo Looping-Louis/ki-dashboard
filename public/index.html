@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KI-Morgendashboard</title>
+<style>
+  :root {
+    --card:        rgba(255,255,255,0.055);
+    --card-border: rgba(255,255,255,0.11);
+    --card-hover:  rgba(255,255,255,0.09);
+    --txt:   #e4e8f4;
+    --muted: #7e8fa8;
+    --faint: #46526a;
+    --amber-fg:#f0c060; --amber-bg:rgba(240,180,60,0.14);
+    --blue-fg: #7eb8f7; --blue-bg: rgba(100,160,240,0.14);
+    --teal-fg: #55d6a8; --teal-bg: rgba(70,200,155,0.14);
+    --red-fg:  #f07070; --red-bg:  rgba(220,80,80,0.14);
+    --purple-fg:#b3acec;--purple-bg:rgba(150,130,240,0.14);
+    --orange-fg:#f0a060;--orange-bg:rgba(240,140,70,0.14);
+    --green:#55d6a8; --neg:#f07070;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; min-height:100vh; overflow-x:hidden; }
+  body {
+    background: #07090f;
+    color: var(--txt);
+    font-family: -apple-system,"Segoe UI",system-ui,sans-serif;
+    line-height: 1.5;
+  }
+
+  /* ── Backgrounds ───────────────────────────── */
+  #starfield {
+    position:fixed; inset:0;
+    width:100%; height:100%;
+    z-index:0; pointer-events:none;
+  }
+  #globe-canvas {
+    position:fixed;
+    right:-70px; top:50%;
+    transform:translateY(-50%);
+    z-index:0; pointer-events:none;
+    opacity:0.82;
+  }
+
+  /* ── Layout ────────────────────────────────── */
+  .wrap {
+    position:relative; z-index:1;
+    max-width:980px; margin:0 auto;
+    padding:38px 22px 54px;
+  }
+  header {
+    display:flex; justify-content:space-between;
+    align-items:flex-end; flex-wrap:wrap; gap:14px;
+    margin-bottom:26px;
+  }
+  .date {
+    font-size:12px; color:var(--faint);
+    text-transform:capitalize; letter-spacing:.5px;
+  }
+  h1 {
+    font-size:30px; font-weight:700; margin:5px 0 0;
+    background:linear-gradient(130deg,#e4e8f4 30%,#7eb8f7);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    background-clip:text;
+  }
+
+  /* ── Controls ──────────────────────────────── */
+  .controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
+  input {
+    font-size:13px; padding:9px 13px; border-radius:10px;
+    border:1px solid var(--card-border);
+    background:var(--card); color:var(--txt);
+    width:170px; outline:none;
+    backdrop-filter:blur(16px);
+    transition:border-color .2s;
+  }
+  input:focus { border-color:rgba(126,184,247,.55); }
+  button {
+    font-size:13px; font-weight:500; padding:9px 15px; border-radius:10px;
+    border:1px solid var(--card-border);
+    background:var(--card); color:var(--txt);
+    cursor:pointer; backdrop-filter:blur(16px);
+    transition:all .2s;
+  }
+  button:hover { background:var(--card-hover); border-color:rgba(126,184,247,.4); transform:translateY(-1px); }
+  button:disabled { opacity:.5; cursor:default; transform:none; }
+  .stamp { font-size:12px; color:var(--faint); margin-left:auto; }
+
+  #refresh {
+    background:rgba(126,184,247,.11);
+    border-color:rgba(126,184,247,.28);
+    color:#7eb8f7;
+  }
+  #refresh:hover { background:rgba(126,184,247,.2); border-color:rgba(126,184,247,.5); }
+
+  /* ── Card grid ─────────────────────────────── */
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(285px,1fr)); gap:16px; }
+  .card {
+    background:var(--card);
+    border:1px solid var(--card-border);
+    border-radius:18px; padding:20px 22px; min-height:140px;
+    backdrop-filter:blur(24px) saturate(160%);
+    -webkit-backdrop-filter:blur(24px) saturate(160%);
+    transition:transform .22s,border-color .22s,background .22s;
+    animation:fadeUp .45s ease both;
+  }
+  .card:hover { transform:translateY(-3px); border-color:rgba(255,255,255,.18); background:var(--card-hover); }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+
+  .chead { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .ico {
+    width:32px; height:32px; border-radius:9px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:16px; border:1px solid rgba(255,255,255,.09);
+  }
+  .ctitle { font-size:14px; font-weight:600; color:var(--muted); letter-spacing:.15px; }
+
+  /* ── Content atoms ─────────────────────────── */
+  .loading { color:var(--faint); font-size:13px; }
+  .err { color:var(--red-fg); font-size:13px; }
+  .wtemp { font-size:32px; font-weight:700; line-height:1; }
+  .wtemp small { font-size:18px; color:var(--muted); font-weight:400; }
+  .wcond { font-size:14px; color:var(--muted); }
+  .wmeta { font-size:13px; color:var(--muted); margin:8px 0; }
+  .wsum { font-size:14px; }
+  .news-item { border-left:2px solid var(--blue-fg); padding-left:11px; margin-bottom:13px; }
+  .news-cat { font-size:11px; color:var(--blue-fg); text-transform:uppercase; letter-spacing:.5px; }
+  .news-h { font-size:14px; font-weight:600; }
+  .news-d { font-size:13px; color:var(--muted); }
+  .pill { display:inline-block; font-size:12px; font-weight:600; padding:4px 12px; border-radius:20px; margin-bottom:11px; letter-spacing:.3px; }
+  .row {
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:14px; padding:5px 0;
+    border-bottom:1px solid rgba(255,255,255,.05);
+  }
+  .row:last-child { border-bottom:none; }
+  .row .nm { font-weight:500; }
+  .pos { color:var(--green); } .neg { color:var(--neg); }
+  .spark-t { font-size:14px; line-height:1.65; }
+  .emoji { font-size:42px; line-height:1; }
+
+  footer { text-align:center; font-size:11px; color:var(--faint); margin-top:30px; }
+</style>
+</head>
+<body>
+
+<canvas id="starfield"></canvas>
+<canvas id="globe-canvas" width="500" height="500"></canvas>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="date" id="date"></div>
+      <h1 id="greeting">Guten Morgen 👋</h1>
+    </div>
+    <button id="refresh" onclick="loadAll()">↻ Aktualisieren</button>
+  </header>
+
+  <div class="controls">
+    <input id="city" placeholder="Stadt für Wetter" value="Eschborn" />
+    <button onclick="setCity()">Setzen</button>
+    <span class="stamp" id="stamp"></span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <footer>Live über kostenlose APIs (Open-Meteo · Tagesschau/GNews · Yahoo Finance · CoinGecko) · Angaben ohne Gewähr</footer>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+//  Starfield
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const cv = document.getElementById("starfield");
+  const ctx = cv.getContext("2d");
+  const stars = [];
+
+  function resize() { cv.width = innerWidth; cv.height = innerHeight; }
+  resize();
+  addEventListener("resize", resize);
+
+  for (let i = 0; i < 220; i++) {
+    stars.push({
+      x: Math.random(), y: Math.random(),
+      r: Math.random() * 1.3 + 0.15,
+      a: Math.random() * 0.65 + 0.2,
+      phase: Math.random() * Math.PI * 2,
+      speed: Math.random() * 0.006 + 0.003
+    });
+  }
+
+  let t = 0;
+  (function draw() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+
+    const g = ctx.createRadialGradient(cv.width * .5, cv.height * .28, 0, cv.width * .5, cv.height * .4, cv.width * .85);
+    g.addColorStop(0, "#0c1120");
+    g.addColorStop(1, "#07090f");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+
+    stars.forEach(s => {
+      const alpha = s.a * (.65 + .35 * Math.sin(t * s.speed + s.phase));
+      ctx.beginPath();
+      ctx.arc(s.x * cv.width, s.y * cv.height, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(210,228,255,${alpha})`; ctx.fill();
+    });
+    t++;
+    requestAnimationFrame(draw);
+  })();
+})();
+
+// ─────────────────────────────────────────────────────────────
+//  Rotating Earth (textured sphere with real satellite image)
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const cv = document.getElementById("globe-canvas");
+  const ctx = cv.getContext("2d");
+  const W = 500, H = 500;
+  cv.width = W; cv.height = H;
+  const cx = W / 2, cy = H / 2;
+  const R = 235;
+  const PI = Math.PI;
+  const R2 = R * R;
+
+  // ── Load satellite texture ───────────────────────
+  let texPx = null, texW = 0, texH = 0;
+
+  (async function () {
+    const URLS = ["/earth.jpg"];
+    for (const src of URLS) {
+      const res = await new Promise(ok => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          const tc = document.createElement("canvas");
+          tc.width = img.width; tc.height = img.height;
+          try {
+            const x = tc.getContext("2d");
+            x.drawImage(img, 0, 0);
+            ok({ data: x.getImageData(0, 0, tc.width, tc.height).data, w: tc.width, h: tc.height });
+          } catch (e) { ok(null); }
+        };
+        img.onerror = () => ok(null);
+        img.src = src;
+      });
+      if (res) { texPx = res.data; texW = res.w; texH = res.h; break; }
+    }
+  })();
+
+  // ── Precompute sphere geometry (static per-pixel lat/lonBase/light) ──
+  const N_MAX = W * H;
+  const pidxArr    = new Int32Array(N_MAX);
+  const lonBaseArr = new Float32Array(N_MAX);
+  const texVArr    = new Float32Array(N_MAX); // texture V (lat → constant)
+  const lightArr   = new Float32Array(N_MAX); // diffuse light factor (constant)
+
+  // Sun from upper-left-front (normalized)
+  const SX = -0.38, SY = 0.42, SZ = 0.82;
+  const SL = Math.sqrt(SX*SX + SY*SY + SZ*SZ);
+  const sx = SX/SL, sy = SY/SL, sz = SZ/SL;
+
+  let N = 0;
+  for (let py = 0; py < H; py++) {
+    const dy = cy - py;
+    const dy2 = dy * dy;
+    for (let px = 0; px < W; px++) {
+      const dx = px - cx;
+      const r2 = dx*dx + dy2;
+      if (r2 >= R2) continue;
+      const nzR = Math.sqrt(R2 - r2);
+      const ny  = dy / R;
+      const nx  = dx / R;
+      const nz  = nzR / R;
+      const lat = Math.asin(ny) * 180 / PI;
+      pidxArr[N]    = (py * W + px) * 4;
+      lonBaseArr[N] = Math.atan2(nx, nz) * 180 / PI;
+      texVArr[N]    = ((90 - lat) / 180); // normalized [0,1]
+      lightArr[N]   = 0.14 + 0.86 * Math.max(0, nx*sx + ny*sy + nz*sz);
+      N++;
+    }
+  }
+
+  // ── Wireframe fallback (shown while texture loads) ───
+  let wfAngle = 0;
+  function project(lat, lon) {
+    const rl = lat * PI/180, rn = (lon + wfAngle) * PI/180;
+    return { x: cx + Math.cos(rl)*Math.sin(rn)*R, y: cy - Math.sin(rl)*R, z: Math.cos(rl)*Math.cos(rn) };
+  }
+  function drawWireframe() {
+    const oc = ctx.createRadialGradient(cx-R*.3, cy-R*.3, 0, cx, cy, R);
+    oc.addColorStop(0, "rgba(45,95,190,.55)"); oc.addColorStop(.6, "rgba(18,48,115,.4)"); oc.addColorStop(1, "rgba(8,18,55,.3)");
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2); ctx.fillStyle = oc; ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R-1, 0, PI*2); ctx.clip();
+    for (let lat = -75; lat <= 75; lat += 15) {
+      ctx.beginPath(); let s = false;
+      for (let ln = -180; ln <= 180; ln += 3) { const p = project(lat, ln); if (p.z <= 0){s=false;continue;} s ? ctx.lineTo(p.x,p.y) : (ctx.moveTo(p.x,p.y), s=true); }
+      ctx.strokeStyle = "rgba(90,155,255,.22)"; ctx.lineWidth = .8; ctx.stroke();
+    }
+    for (let lon = -165; lon < 180; lon += 15) {
+      ctx.beginPath(); let s = false;
+      for (let lt = -90; lt <= 90; lt += 3) { const p = project(lt, lon); if (p.z <= 0){s=false;continue;} s ? ctx.lineTo(p.x,p.y) : (ctx.moveTo(p.x,p.y), s=true); }
+      ctx.strokeStyle = "rgba(90,155,255,.14)"; ctx.lineWidth = .8; ctx.stroke();
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2);
+    ctx.strokeStyle = "rgba(90,155,255,.35)"; ctx.lineWidth = 1.5; ctx.stroke();
+    wfAngle += 0.12;
+  }
+
+  // ── Textured render ──────────────────────────────
+  let angle = 0;
+  function drawTextured() {
+    const imgData = ctx.createImageData(W, H);
+    const d = imgData.data;
+    const tw = texW, th = texH;
+    const tpx = texPx;
+    const ang = angle;
+
+    for (let i = 0; i < N; i++) {
+      const lon = ((lonBaseArr[i] + ang) % 360 + 360) % 360;
+      const u  = lon / 360 * tw;
+      const v  = texVArr[i] * th;
+      const xi = Math.floor(u) % tw;
+      const yi = Math.min(th - 1, Math.floor(v));
+      const ti = (yi * tw + xi) * 4;
+      const lf = lightArr[i];
+      const pi = pidxArr[i];
+      d[pi]   = tpx[ti]   * lf;
+      d[pi+1] = tpx[ti+1] * lf;
+      d[pi+2] = tpx[ti+2] * lf;
+      d[pi+3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    angle += 0.1;
+  }
+
+  // ── Main loop ─────────────────────────────────────
+  let last = 0;
+  function frame(ts) {
+    if (ts - last >= 33) {
+      ctx.clearRect(0, 0, W, H);
+
+      // Atmosphere (always)
+      const atm = ctx.createRadialGradient(cx, cy, R*.88, cx, cy, R*1.18);
+      atm.addColorStop(0, "rgba(60,140,255,0)");
+      atm.addColorStop(.5, "rgba(60,130,255,.16)");
+      atm.addColorStop(1,  "rgba(40,90,200,0)");
+      ctx.beginPath(); ctx.arc(cx, cy, R*1.18, 0, PI*2);
+      ctx.fillStyle = atm; ctx.fill();
+
+      if (texPx) {
+        drawTextured();
+
+        // Specular highlight (sun glint)
+        const spec = ctx.createRadialGradient(cx - R*.27, cy - R*.31, 0, cx - R*.04, cy - R*.07, R*.62);
+        spec.addColorStop(0,  "rgba(255,255,255,.18)");
+        spec.addColorStop(.4, "rgba(210,230,255,.05)");
+        spec.addColorStop(1,  "rgba(0,0,0,0)");
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2);
+        ctx.fillStyle = spec; ctx.fill();
+
+        // Night-side vignette
+        const night = ctx.createRadialGradient(cx + R*.5, cy + R*.1, 0, cx + R*.05, cy, R*1.05);
+        night.addColorStop(0,   "rgba(0,0,25,.65)");
+        night.addColorStop(.38, "rgba(0,0,15,.12)");
+        night.addColorStop(.55, "rgba(0,0,0,0)");
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2);
+        ctx.fillStyle = night; ctx.fill();
+
+        // Blue atmospheric rim
+        const rim = ctx.createRadialGradient(cx, cy, R*.78, cx, cy, R);
+        rim.addColorStop(0, "rgba(60,130,255,0)");
+        rim.addColorStop(.7, "rgba(60,130,255,.07)");
+        rim.addColorStop(1,  "rgba(90,170,255,.25)");
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2);
+        ctx.fillStyle = rim; ctx.fill();
+
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI*2);
+        ctx.strokeStyle = "rgba(70,150,255,.22)"; ctx.lineWidth = 1; ctx.stroke();
+      } else {
+        drawWireframe();
+      }
+
+      last = ts;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+// ─────────────────────────────────────────────────────────────
+//  Dashboard
+// ─────────────────────────────────────────────────────────────
+const CARDS = [
+  { id:"weather", title:"Wetter heute",       ico:"☀️", color:"amber"  },
+  { id:"news",    title:"Welt-Nachrichten",   ico:"📰", color:"blue"   },
+  { id:"markets", title:"Märkte & Stimmung",  ico:"📈", color:"teal"   },
+  { id:"crypto",  title:"Krypto",             ico:"₿",  color:"orange" },
+  { id:"spark",   title:"Impuls für den Tag", ico:"💡", color:"purple" }
+];
+
+function cardShell(c, i) {
+  return `<div class="card" id="card-${c.id}" style="animation-delay:${i * .08}s">
+    <div class="chead">
+      <div class="ico" style="background:var(--${c.color}-bg);color:var(--${c.color}-fg)">${c.ico}</div>
+      <span class="ctitle">${c.title}</span>
+    </div>
+    <div id="body-${c.id}"><div class="loading">lädt aktuelle Daten…</div></div>
+  </div>`;
+}
+
+const arrow = p => p > 0 ? "▲" : p < 0 ? "▼" : "–";
+const cls   = p => p > 0 ? "pos" : p < 0 ? "neg" : "";
+const sign  = p => p > 0 ? "+" : "";
+
+function renderWeather(d) {
+  const ic = d.icon === "rain" ? "🌧️" : d.icon === "cloud" ? "☁️" : "☀️";
+  return `<div style="display:flex;align-items:center;gap:16px;margin-bottom:10px">
+    <span class="emoji">${ic}</span>
+    <div><div class="wtemp">${d.temp_high}°<small> / ${d.temp_low}°</small></div>
+    <div class="wcond">${d.condition}</div></div></div>
+    <div class="wmeta">📍 ${d.location} · Regen ${d.rain_chance}%</div>
+    <div class="wsum">${d.summary}</div>`;
+}
+function renderNews(d) {
+  if (!d.items?.length) return '<div class="loading">Keine News.</div>';
+  return d.items.map(it => `<div class="news-item">
+    <div class="news-cat">${it.category}</div>
+    <div class="news-h">${it.headline}</div>
+    ${it.detail ? `<div class="news-d">${it.detail}</div>` : ""}
+  </div>`).join("");
+}
+function renderMarkets(d) {
+  return `<span class="pill" style="background:var(--teal-bg);color:var(--teal-fg)">${d.mood}</span>
+    <div class="wmeta">${d.mood_note}</div>
+    ${d.indices.map(ix => `<div class="row"><span class="nm">${ix.name}</span>
+      <span class="${cls(ix.change_pct)}">${ix.value}&nbsp;&nbsp;${arrow(ix.change_pct)} ${sign(ix.change_pct)}${ix.change_pct}%</span></div>`).join("")}`;
+}
+function renderCrypto(d) {
+  return d.coins.map(c => `<div class="row"><span class="nm">${c.name}</span>
+    <span class="${cls(c.change_pct)}">${c.value}&nbsp;&nbsp;${arrow(c.change_pct)} ${sign(c.change_pct)}${c.change_pct}%</span></div>`).join("");
+}
+function renderSpark(d) {
+  return `<span class="pill" style="background:var(--purple-bg);color:var(--purple-fg)">${d.kind}</span>
+    <div class="spark-t">${d.text}</div>`;
+}
+const RENDER = { weather: renderWeather, news: renderNews, markets: renderMarkets, crypto: renderCrypto, spark: renderSpark };
+
+async function loadCard(c) {
+  const body = document.getElementById("body-" + c.id);
+  body.innerHTML = '<div class="loading">lädt aktuelle Daten…</div>';
+  try {
+    const city = document.getElementById("city").value || "Eschborn";
+    const q = c.id === "weather" ? "?city=" + encodeURIComponent(city) : "";
+    const res = await fetch("/api/" + c.id + q);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    body.innerHTML = RENDER[c.id](data);
+  } catch (e) {
+    body.innerHTML = `<div class="err">Konnte nicht geladen werden.</div>`;
+  }
+}
+
+async function loadAll() {
+  const btn = document.getElementById("refresh");
+  btn.disabled = true; btn.textContent = "Aktualisiere…";
+  await Promise.all(CARDS.map(loadCard));
+  const t = new Date();
+  document.getElementById("stamp").textContent =
+    "Stand: " + t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  btn.disabled = false; btn.textContent = "↻ Aktualisieren";
+}
+
+function setCity() { loadCard(CARDS[0]); }
+
+(function () {
+  const now = new Date();
+  document.getElementById("date").textContent =
+    now.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  const h = now.getHours();
+  document.getElementById("greeting").textContent =
+    (h < 11 ? "Guten Morgen" : h < 18 ? "Guten Tag" : "Guten Abend") + ", Louis 👋";
+  document.getElementById("grid").innerHTML = CARDS.map((c, i) => cardShell(c, i)).join("");
+  loadAll();
+})();
+</script>
+</body>
+</html>
